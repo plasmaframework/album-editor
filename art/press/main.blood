@@ -1,0 +1,175 @@
+/// Print the eight original Sleeve jackets and the vinyl texture.
+/// Coordinates run from -1 to 1. Each design uses its own spot colours.
+namespace press
+
+const SIZE: u32 = 720
+const INK: u32 = 0x101c31
+const PAPER: u32 = 0xf9f2d9
+const FIRE: u32 = 0xff632b
+
+fn radius(x: f32, y: f32) -> f32 { (x * x + y * y).sqrt() }
+
+fn wave(x: f32) -> f32 {
+    0.13 * (4.1 * x).sin() + 0.087 * (8.7 * x).cos() + 0.021 * (16.0 * x).sin()
+}
+
+fn ridges(x: f32, y: f32) -> u32 {
+    let sky: u32 = if radius(x - 0.19, y + 0.18) < 0.55 { 0xff4a22 } else { 0xffdfa9 }
+    let hills = [0xfb8a46u32, 0xdc4b20, 0x873832, 0x34314a, 0x13243a, 0x09182b]
+    for i in 0..hills.len() {
+        let d = i.to_f32()
+        let u = x + 2.7 * d
+        let rough = 0.006 * (142.0 * u).sin() + 0.013 * (49.0 * u).sin()
+        if y > 0.17 * d + wave(u) + rough - 0.14 { sky = hills[i] }
+    }
+    sky
+}
+
+fn rings(x: f32, y: f32) -> u32 {
+    let r = radius(x, y)
+    let d = radius(x + 0.29, y - 0.09)
+    if r < 0.83 && d > 0.49 {
+        if ((r + d) * 72.0).sin() > 0.4 { return 0xbceaff }
+        return 0x478beb
+    }
+    if radius(x + 0.18, y - 0.22) < 0.15 { return 0xffdb3a }
+    if (x + y + 0.03).abs() < 0.006 { return 0xe2ebfb }
+    0x0d264b
+}
+
+fn tracks(x: f32, y: f32) -> u32 {
+    let a = (x + y) * 0.7071
+    let b = (x - y) * 0.7071
+    let bend = 0.23 * (3.3 * a).sin()
+    let colours = [0xf793a5u32, 0x633a27, 0xeb3e39, 0xff9561, 0xffcf70, 0xfaf2d6]
+    let index = ((b + bend + 0.45) * 8.0).floor().to_i64()
+    if index >= 0 && index < 6 { return colours[index.to_u64()] }
+    if radius(a - 0.55, b - 0.54) < 0.22 { return 0x153537 }
+    0xfc8294
+}
+
+fn tides(x: f32, y: f32) -> u32 {
+    let r = radius(x + 0.26, y + 0.28)
+    if y < -0.13 {
+        if r < 0.38 { return PAPER }
+        if r < 0.46 && (148.0 * r).sin() < 0.0 { return 0x94ded0 }
+        return 0x109c9e
+    }
+    let y0 = y - 0.076 * (x * 5.2 + y * 1.7).sin()
+    let p = (y0 + 0.18) * 9.1
+    if p.fract() < 0.18 { return 0x9fffd9 }
+    if p.fract() < 0.51 { return 0x17a4a8 }
+    0x083241
+}
+
+fn echo(x: f32, y: f32) -> u32 {
+    let d = radius((x + 0.21 * (3.1 * y).cos()) * 0.75, y - 0.18 * (3.3 * x).sin())
+    let p = 54.0 * d + 2.1 * (6.0 * x - y * 7.0).sin()
+    if d < 0.17 { return 0xff6533 }
+    if p.sin() > 0.05 { return 0xfef5d8 }
+    0x141a1d
+}
+
+fn tunnel(x: f32, y: f32) -> u32 {
+    let r = radius(x * 0.8, y * 0.8)
+    let shifts = 0.42 * (8.0 * r).sin()
+    let u = x * shifts.cos() + y * shifts.sin()
+    let v = y * shifts.cos() - x * shifts.sin()
+    let ring = (u.abs().max(v.abs()) * 11.9).floor().to_u64()
+    let colours = [0x0c1a3du32, 0x173491, 0x425ee8, 0x94beff, 0xffdd9c, 0xf88834, 0xf84e27]
+    colours[ring % colours.len()]
+}
+
+fn petals(x: f32, y: f32) -> u32 {
+    let r = radius(x, y)
+    let angle = std.f32.atan2(y, x)
+    let k = 14.0 * angle + 1.6 * r
+    if r < 0.21 { return INK }
+    if r < 0.67 + 0.22 * k.sin() {
+        if (48.0 * angle + 6.0 * r).sin() > 0.12 { return 0xfbee43 }
+        return 0xffb527
+    }
+    0x185a42
+}
+
+fn night(x: f32, y: f32) -> u32 {
+    let h = (x * 15.0).floor()
+    let top = -0.03 + 0.37 * (4.5 * h).sin() + 0.12 * (h * 2.3).sin()
+    if y > top {
+        if (72.0 * x).sin() > 0.5 && (97.0 * y).sin() > 0.2 &&
+            (5.0 * h + 2.7 * (y * 15.0).floor()).sin() > 0.0 { return 0xffb571 }
+        if (x * 15.0 - h) > 0.63 { return 0x512b48 }
+        return 0x121537
+    }
+    if radius(x - 0.24, y + 0.24) < 0.53 { return 0xff3356 }
+    0xff99af
+}
+
+fn vinyl(x: f32, y: f32) -> u32 {
+    let r = radius(x, y)
+    if r < 0.032 { return INK }
+    if r < 0.265 { return FIRE }
+    if r < 0.32 { return PAPER }
+    if r > 0.984 { return 0x282c34 }
+    let k = std.f32.atan2(y, x) * 2.0
+    let shine = (k - 1.7).cos().max(0.0)
+    let glow = 65.0 * shine * shine * shine + 9.0 * (3.0 * k).sin()
+    let detail = if (r * 7.5).fract() > 0.95 { 17.0 } else { 9.0 * (r * 640.0).cos() }
+    let value = (17.0 + glow + detail).clamp(8.0, 117.0).to_u32()
+    (value * 0x010101) + 0x000207
+}
+
+fn artwork(name: str, x: f32, y: f32) -> u32 {
+    match name {
+        "ridges" => ridges(x, y),
+        "rings" => rings(x, y),
+        "tracks" => tracks(x, y),
+        "tides" => tides(x, y),
+        "echo" => echo(x, y),
+        "tunnel" => tunnel(x, y),
+        "petals" => petals(x, y),
+        "night" => night(x, y),
+        _ => vinyl(x, y),
+    }
+}
+
+fn channel(value: u32, noise: i64) -> u8 {
+    std.num.clamp((value & 255).to_i64() + noise, 0, 255).to_u8()
+}
+
+fn print_jacket(name: str) -> image.Image {
+    let n = SIZE.to_u64()
+    let pixels: Vec<u8> = Vec.with_capacity(n * n * 4)
+    let seed = 947u64
+    for j in 0..n {
+        let y = (2 * j + 1).to_f32() / SIZE.to_f32() - 1.0
+        for i in 0..n {
+            let x = (2 * i + 1).to_f32() / SIZE.to_f32() - 1.0
+            seed = seed * 48271 % 2147483647
+            let ink = artwork(name, x, y)
+            let grain = (seed % 33).to_i64() - 16
+            pixels.push(channel(ink >> 16, grain))
+            pixels.push(channel(ink >> 8, grain))
+            pixels.push(channel(ink, grain))
+            pixels.push(255)
+        }
+    }
+    image.Image { w: SIZE, h: SIZE, pixels: move pixels }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for name in ["ridges", "rings", "tracks", "tides", "echo", "tunnel", "petals", "night", "vinyl"] {
+            let raw = print_jacket(name)
+            let data = image.jpeg_encode(raw, 89) catch { e => {
+                std.sys.Stdio.eprintln("Cannot encode $name ($e)")
+                return 1
+            }}
+            std.sys.Fs.write_atomic("../public/$name.jpg", data.view_of()) catch { e => {
+                std.sys.Stdio.eprintln("Cannot save $name ($e)")
+                return 1
+            }}
+        }
+        0
+    }
+}

@@ -1,0 +1,65 @@
+namespace app
+
+fn spotlight(router: plasma.Router, albums: Vec<Album>, pick: i64, order: str) -> str {
+    let i = albums.find_index { album => album.id == pick } ?? 0
+    let album = albums[i]
+    let count = albums.len()
+    let href = link(router, album.id, "show")
+    let out = "<section class=\"spotlight\" aria-label=\"Featured album\"><div class=\"info\">"
+    out.push(record_heading(album, href))
+    out.push("<div class=\"actions\">${edit_link(router, album.id)}")
+    if count > 1 {
+        let previous = albums[(i + count - 1) % count].id
+        let next = albums[(i + 1) % count].id
+        let arrow = "<svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M4 12h16m-7-7 7 7-7 7\"/></svg>"
+        out.push("<div class=\"browse\"><a href=\"/albums?pick=$previous&amp;sort=$order\" aria-label=\"Previous album\">$arrow</a>")
+        out.push("<a href=\"/albums?pick=$next&amp;sort=$order\" aria-label=\"Next album\">$arrow</a></div>")
+    }
+    out.push("</div></div><a class=\"visual\" href=\"$href\" aria-label=\"View ${plasma.escape_html(album.title)}\">")
+    out.push(art(album.cover, true))
+    out.push("</a></section>")
+    out
+}
+
+fn shelf(router: plasma.Router, albums: Vec<Album>, query: str, sort: str, pick: i64) -> plasma.Response {
+    let count = albums.len()
+    let order = match sort { "artist" | "year" | "title" => sort.clone(), _ => "recent" }
+    let out = ""
+    let search = !query.is_empty()
+    if count > 0 && !search { out.push(spotlight(router, albums, pick, order)) }
+    let heading = if search { "Search results" } else { "Collection" }
+    let tag = if search || count == 0 { "h1" } else { "h2" }
+    out.push("<section class=\"library\"><div class=\"toolbar\"><$tag>$heading <span>$count</span></$tag>")
+    if count > 0 {
+        out.push("<form class=\"sort\" action=\"/albums\" method=\"get\">")
+        if search { out.push("<input type=\"hidden\" name=\"q\" value=\"${plasma.escape_html(query)}\">") }
+        out.push("<select name=\"sort\" aria-label=\"Sort albums\">")
+        for (key, label) in [("recent", "Recently added"), ("artist", "Artist"), ("title", "Album title"), ("year", "Release year")] {
+            let selected = if key == order { " selected" } else { "" }
+            out.push("<option value=\"$key\"$selected>$label</option>")
+        }
+        out.push("</select><button>Sort</button></form>")
+    }
+    out.push("</div>")
+    if search {
+        out.push("<p class=\"query\">For “${plasma.escape_html(query)}” <a href=\"/albums\">Clear search</a></p>")
+    }
+    if count == 0 {
+        if search {
+            out.push("<p class=\"empty\">No matches. Try a different title, artist or genre.</p>")
+        } else {
+            out.push("<div class=\"empty\"><p>Your shelf is empty.</p><a href=\"/albums/new\">Add your first album →</a></div>")
+        }
+    } else {
+        out.push("<ul class=\"records\">")
+        for album in albums {
+            let href = link(router, album.id, "show")
+            out.push("<li><a class=\"record\" href=\"$href\">${art(album.cover, false)}")
+            out.push("<span class=\"label\"><strong>${plasma.escape_html(album.title)}</strong>")
+            out.push("<span>${plasma.escape_html(album.artist)}</span><time>${album.year}</time></span></a></li>")
+        }
+        out.push("</ul>")
+    }
+    out.push("</section>")
+    page(heading, move out, 200, query)
+}

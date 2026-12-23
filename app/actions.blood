@@ -1,0 +1,107 @@
+namespace app
+
+@derive(Copy)
+struct Selection { id: i64 = 0 }
+
+@derive(Copy)
+struct Catalogue {}
+
+/// Parse the album key once for all actions in the nested route group.
+impl plasma.Middleware<Selection> for Catalogue {
+    fn before(_self: Self, mut ctx: plasma.Context<Selection>) -> Option<plasma.Response> {
+        if ctx.request.method == "POST" && ctx.request.cross_site() {
+            return .Some(problem(403, "Open the form in Sleeve", "This change came from a different site."))
+        }
+        if ctx.request.param("id") is .Some(key) {
+            let id = std.num.parse_i64(key) ?? 0
+            if id < 1 || "$id" != key { return .Some(missing()) }
+            ctx.state.id = id
+        }
+        .None
+    }
+
+    fn after(_self: Self, mut _ctx: plasma.Context<Selection>, mut res: plasma.Response) {
+        let _ = res.set_header("X-Content-Type-Options", "nosniff")
+    }
+}
+
+fn handle_request(mut library: Library, req: plasma.Request) -> plasma.Response needs { std.sys.Fs, std.sys.Clock } {
+    let ctx = plasma.Context.new(req, Selection {})
+    ctx.through(Catalogue {}) { mut current =>
+        if current.request.method == "POST" {
+            return current.with_form(plasma.FormOptions { strict: true }) { mut parsed =>
+                respond(mut library, mut parsed)
+            }
+        }
+        respond(mut library, mut current)
+    }
+}
+
+fn respond(mut library: Library, mut ctx: plasma.Context<Selection>) -> plasma.Response
+    needs { std.sys.Fs, std.sys.Clock } {
+    match action(mut library.db, library.routes, mut ctx) {
+        .Ok(reply) => reply,
+        .Err(_) => problem(500, "The collection is unavailable", "Check the database and try again."),
+    }
+}
+
+fn submission(mut form: plasma.FormData, id: i64) -> Option<Album> {
+    let title = form.required("title", "a title", 80)
+    let artist = form.required("artist", "an artist", 80)
+    let year = form.integer("year", "the release year", 1877, 2100)
+    let genre = form.choice("genre", "a genre", genres())
+    let cover = form.choice("cover", "a sleeve", covers())
+    let notes = form.optional("notes", "your notes", 1000)
+    let version: Option<u64> = if id == 0 { .Some(1u64) } else { form.integer("version", "the revision", 1, 2147483646) }
+    .Some(Album {
+        id, title: title?, artist: artist?, year: year?.to_i64(),
+        genre: genre?, cover: cover?, notes: notes?, version: version?.to_i64(),
+    })
+}
+
+fn action(mut db: plasma.sqlite.Database, router: plasma.Router, mut ctx: plasma.Context<Selection>)
+    -> Result<plasma.Response, str> needs { std.sys.Fs, std.sys.Clock } {
+    let req = ctx.request
+    let id = ctx.state.id
+    if req.route == "home" || req.route == "albums.index" {
+        let search = req.query("q") ?? ""
+        let sort = req.query("sort") ?? "recent"
+        let albums = list_albums(mut db, search, sort)?
+        let pick = std.num.parse_i64(req.query("pick") ?? "") ?? 0
+        return .Ok(shelf(router, albums, search, sort, pick))
+    }
+    let album = if id == 0 {
+        Album { title: "", artist: "", year: 0, genre: "", cover: "ridges" }
+    } else {
+        let .Some(record) = find_album(mut db, id)? else { return .Ok(missing()) }
+        record
+    }
+    match req.route {
+        "albums.item.data" => .Ok(plasma.json(album)),
+        "albums.item.show" => .Ok(detail(router, album)),
+        "albums.item.delete.index" => .Ok(confirm(router, album)),
+        "albums.item.delete.action" => {
+            let .Some(v) = ctx.form.integer("version", "the revision", 1, 2147483646) else {
+                return .Ok(problem(422, "Missing revision", "Reopen the album before removing it."))
+            }
+            if !delete_album(mut db, id, v.to_i64())? {
+                return .Ok(problem(409, "The album changed", "Review the latest version before removing it."))
+            }
+            .Ok(router.redirect("albums.index", [], 303))
+        },
+        "albums.new.index" | "albums.item.edit.index" => .Ok(editor(router, album, ctx.form, 200)),
+        "albums.new.action" | "albums.item.edit.action" => {
+            let .Some(changes) = submission(mut ctx.form, id) else {
+                return .Ok(editor(router, album, ctx.form, 422))
+            }
+            let saved = id
+            if id == 0 {
+                saved = insert_album(mut db, changes)?
+            } else if !update_album(mut db, changes)? {
+                return .Ok(editor(router, album, ctx.form, 409))
+            }
+            .Ok(router.redirect("albums.item.show", [plasma.Param { name: "id", value: "$saved" }], 303))
+        },
+        _ => .Ok(missing()),
+    }
+}

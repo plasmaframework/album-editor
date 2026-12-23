@@ -1,0 +1,7 @@
+Package {
+    name: "press"
+    entry: "press.main"
+    deps: [
+        Dep { name: "image", source: .Blood, caps: [] }
+    ]
+}

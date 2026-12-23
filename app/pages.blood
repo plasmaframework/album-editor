@@ -1,0 +1,106 @@
+namespace app
+
+const DOCUMENT: str = """
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0e1728">
+  <title>@@title@@ · Sleeve</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/sleeve.css">
+  <script src="/sleeve.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <a class="brand" href="/albums"><img src="/mark.svg" width="42" height="42" alt="">Sleeve</a>
+    <form role="search" action="/albums" method="get">
+      <input name="q" type="search" value="@@query@@" placeholder="Search albums or artists" aria-label="Search albums or artists">
+      <button aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg></button>
+    </form>
+    <a class="button primary" href="/albums/new">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>Add album
+    </a>
+  </header>
+  <main id="main">@@content@@</main>
+  <footer>
+    <a href="https://github.com/plasmaframework/plasma">Built with Plasma in Blood ↗</a>
+    <span>Pre-alpha demo. Everyone with access can edit the collection.</span>
+  </footer>
+</body>
+</html>
+"""
+
+fn page(title: str, move body: str, status: u16 = 200, query: str = "") -> plasma.Response {
+    let fields = plasma.HtmlFields.new()
+    fields.text("title", title)
+    fields.text("query", query)
+    fields.trusted("content", move body)
+    let .Ok(doc) = fields.render(DOCUMENT) else { return plasma.text("Cannot display the page", 500) }
+    plasma.html(plasma.render_document(move doc), status)
+}
+
+fn problem(status: u16, title: str, message: str) -> plasma.Response {
+    let body = "<section class=\"empty\"><h1>${plasma.escape_html(title)}</h1>"
+    body.push("<p>${plasma.escape_html(message)}</p><a href=\"/albums\">Back to collection →</a></section>")
+    page(title, move body, status)
+}
+
+fn missing() -> plasma.Response {
+    problem(404, "Album not found", "This album may have been removed from the collection.")
+}
+
+fn link(router: plasma.Router, id: i64, action: str) -> str {
+    router.href("albums.item.$action", [plasma.Param { name: "id", value: "$id" }]) ?? "/albums"
+}
+
+fn art(name: str, large: bool) -> str {
+    let size = if large { "sleeve large" } else { "sleeve" }
+    let load = if large { "eager" } else { "lazy" }
+    let html = "<span class=\"$size\" aria-hidden=\"true\"><span class=\"disc\"></span>"
+    html.push("<img class=\"jacket\" src=\"/covers/$name.jpg\" alt=\"\" width=\"720\" height=\"720\" loading=\"$load\"></span>")
+    html
+}
+
+fn record_heading(album: Album, href: str) -> str {
+    let size = if album.title.len() > 25 { "long" } else if album.title.len() > 13 { "medium" } else { "short" }
+    let title = plasma.escape_html(album.title)
+    let artist = plasma.escape_html(album.artist)
+    let heading = "<h1 class=\"$size\">"
+    if href.is_empty() { heading.push(title) } else { heading.push("<a href=\"$href\">$title</a>") }
+    heading.push("</h1><p class=\"artist\">$artist</p>")
+    heading.push("<p class=\"meta\">${album.year} <span>·</span> ${plasma.escape_html(album.genre)}</p>")
+    heading
+}
+
+fn edit_link(router: plasma.Router, id: i64) -> str {
+    let href = link(router, id, "edit.index")
+    let icon = "<svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"m4 16-1 5 5-1L21 7 17 3ZM14 6l4 4\"/></svg>"
+    "<a class=\"button edit\" href=\"$href\">$icon Edit album</a>"
+}
+
+fn detail(router: plasma.Router, album: Album) -> plasma.Response {
+    let body = "<a class=\"back\" href=\"/albums\">← Collection</a>"
+    body.push("<section class=\"detail\"><div class=\"visual\">${art(album.cover, true)}</div><div class=\"info\">")
+    body.push(record_heading(album, ""))
+    if !album.notes.is_empty() { body.push("<p class=\"notes\">${plasma.escape_html(album.notes)}</p>") }
+    let remove = link(router, album.id, "delete.index")
+    body.push("<div class=\"actions\">${edit_link(router, album.id)}")
+    body.push("<a class=\"remove\" href=\"$remove\">Remove album</a></div></div></section>")
+    page(album.title, move body)
+}
+
+fn confirm(router: plasma.Router, album: Album) -> plasma.Response {
+    let back = link(router, album.id, "show")
+    let target = link(router, album.id, "delete.action")
+    let body = "<section class=\"confirm\"><div>${art(album.cover, true)}</div>"
+    body.push("<form method=\"post\" action=\"$target\"><h1>Remove album?</h1>")
+    body.push("<p>This permanently removes <strong>${plasma.escape_html(album.title)}</strong>")
+    body.push(" by ${plasma.escape_html(album.artist)} and its notes from your collection.</p>")
+    body.push("<input type=\"hidden\" name=\"version\" value=\"${album.version}\">")
+    body.push("<div class=\"actions\"><button class=\"button danger\">Remove album</button>")
+    body.push("<a href=\"$back\">Keep album</a></div></form></section>")
+    page("Remove album", move body)
+}

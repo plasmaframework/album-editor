@@ -1,0 +1,70 @@
+namespace app
+
+priv fn post(target: str, data: str) -> plasma.Request {
+    let req = plasma.Request.new("POST", target)
+    req.set_header("Content-Type", "application/x-www-form-urlencoded")
+    req.set_body(data)
+    req
+}
+
+test "a submitted form redirects to a working album URL, then requires the current revision" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let .Ok(library) = Library.open(":memory:") else { assert false; return }
+        let store = std.sync.Mutex.new<Library>(move library)
+        provide { Sleeve(move store) } {
+            let router = routes()
+            assert router.validate().is_ok()
+            let data = "title=A+%26+B&artist=Lea&year=1988&cover=tracks&genre=Jazz&notes=Side+B"
+            let created = router.fetch(post("/albums/new", data))
+            assert created.status == 303
+            let .Some(url) = created.header("Location") else { assert false; return }
+            assert url.starts_with("/albums/")
+            let detail = router.fetch(plasma.Request.new("GET", url))
+            assert detail.status == 200 && detail.body_text().contains("A &amp; B")
+            assert detail.header("X-Content-Type-Options") == .Some("nosniff")
+            let json = router.fetch(plasma.Request.new("GET", "$url/data"))
+            assert json.status == 200 && json.body_text().contains("A & B")
+            let edit = "$url/edit"
+            let revised = data.replace("Lea", "Inez")
+            let saved = router.fetch(post(edit, "$revised&version=1"))
+            assert saved.status == 303 && saved.header("Location") == .Some(url.clone())
+            let old = router.fetch(post(edit, "$data&version=1"))
+            assert old.status == 409 && old.body_text().contains("Lea")
+            assert router.fetch(post("$url/delete", "version=1")).status == 409
+            assert router.fetch(plasma.Request.new("GET", url)).body_text().contains("Inez")
+            let removed = router.fetch(post("$url/delete", "version=2"))
+            assert removed.status == 303 && removed.header("Location") == .Some("/albums")
+            assert router.fetch(plasma.Request.new("GET", url)).status == 404
+        }
+    }
+}
+
+test "unrecognised routes, invalid forms and unsupported submissions leave the record intact" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let .Ok(library) = Library.open(":memory:") else { assert false; return }
+        let store = std.sync.Mutex.new<Library>(move library)
+        provide { Sleeve(move store) } {
+            let router = routes()
+            for path in ["/albums/0", "/albums/09", "/albums/01", "/albums/unknown", "/albums/3/gone"] {
+                assert router.fetch(plasma.Request.new("GET", path)).status == 404
+            }
+            assert router.fetch(post("/albums/1", "")).status == 405
+            let before = router.fetch(plasma.Request.new("GET", "/albums/1/data"))
+            assert before.status == 200
+            let path = "/albums/1/edit"
+            let invalid = "title=&artist=Ana+%26+Sam&year=1780&cover=unknown&genre=Jazz&version=1"
+            let failure = router.fetch(post(path, invalid))
+            assert failure.status == 422
+            let page = failure.body_text()
+            assert page.contains("Ana &amp; Sam") && page.contains("error-year")
+            assert page.contains("error-title") && page.contains("error-cover")
+            assert !page.contains("value=\"Night Bus\"")
+            assert router.fetch(plasma.Request.new("POST", path)).status == 415
+            assert router.fetch(post("/albums/1/delete", "")).status == 422
+            let other = post("/albums/1/delete", "version=1")
+            other.set_header("Sec-Fetch-Site", "cross-site")
+            assert router.fetch(other).status == 403
+            assert router.fetch(plasma.Request.new("GET", "/albums/1/data")).body_text() == before.body_text()
+        }
+    }
+}

@@ -1,0 +1,11 @@
+Workspace {
+    members: ["app"]
+    grants: [
+        Grant { via: ["plasma.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }
+        Grant { via: ["plasma", "http"], caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Grant { via: ["plasma", "http", "schedule"], caps: [.Clock] }
+        Grant { via: ["plasma", "http", "tls"], caps: [.Fs] }
+        Grant { via: ["plasma", "http", "tls.io"], caps: [.Fs, .Net] }
+    ]
+    toolchain: "0.0.19"
+}

@@ -1,0 +1,79 @@
+namespace app
+
+fn routes() -> plasma.Router {
+    let router = plasma.Router.new()
+    // Allow the notes field to fit after URL encoding multibyte characters.
+    router.max_body = 24 * 1024
+    router.add("GET", "/", "home")
+    router.group("/albums", "albums") { mut albums =>
+        albums.add("GET", "/", "index")
+        albums.form("/new", "new")
+        albums.group("/:id", "item") { mut item =>
+            item.add("GET", "/", "show")
+            item.add("GET", "/data", "data")
+            item.form("/edit", "edit")
+            item.form("/delete", "delete")
+        }
+    }
+    router.asset("/sleeve.css", "public/sleeve.css", "text/css; charset=utf-8")
+    router.asset("/sleeve.js", "public/sleeve.js", "text/javascript; charset=utf-8")
+    router.asset("/mark.svg", "public/mark.svg", "image/svg+xml")
+    router.asset("/space.woff", "public/space.woff", "font/woff")
+    router.asset("/bold.woff", "public/bold.woff", "font/woff")
+    router.asset("/OFL-space-grotesk.txt", "public/OFL-space-grotesk.txt", "text/plain; charset=utf-8")
+    router.asset("/vinyl.jpg", "public/vinyl.jpg", "image/jpeg")
+    for name in covers() { router.asset("/covers/$name.jpg", "public/$name.jpg", "image/jpeg") }
+    router
+}
+
+linear struct Library {
+    db: plasma.sqlite.Database,
+    routes: plasma.Router,
+}
+
+fn Library.open(path: str) -> Result<Library, str> needs { std.sys.Fs, std.sys.Clock } {
+    let db = plasma.sqlite.Database.open(path)?
+    if initialise(mut db) is .Err(message) {
+        plasma.sqlite.Database.close(move db)
+        return .Err(message.clone())
+    }
+    .Ok(Library { db: move db, routes: routes() })
+}
+
+fn close(move store: std.sync.Mutex<Library>) needs { std.sys.Fs } {
+    let Library { db, .. } = std.sync.Mutex.into_inner<Library>(move store)
+    plasma.sqlite.Database.close(move db)
+}
+
+layer Sleeve(move store: std.sync.Mutex<Library>): plasma.App needs { std.sys.Fs, std.sys.Clock } {
+    defer close(move store)
+
+    fn handle(req: plasma.Request) -> plasma.Response {
+        std.sync.Mutex.with<Library, plasma.Response>(store) { mut library =>
+            handle_request(mut library, req)
+        }
+    }
+}
+
+fn run() -> Result<(), str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Signals, std.sys.Stdio } {
+    let options = plasma.ServerOptions.from_env()?
+    let path = std.sys.Env.var("SLEEVE_DB") ?? "sleeve.sqlite"
+    let library = Library.open(path)?
+    let store = std.sync.Mutex.new<Library>(move library)
+    provide { Sleeve(move store) } {
+        plasma.serve(routes(), "Sleeve", options.host, options.port)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        match run() {
+            .Ok(_) => 0,
+            .Err(message) => {
+                std.sys.Stdio.eprintln("Sleeve · $message")
+                1
+            },
+        }
+    }
+}

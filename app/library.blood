@@ -1,0 +1,150 @@
+namespace app
+
+/// The data model, seed records and catalogue queries belong to Sleeve.
+/// Plasma supplies the connection, value bindings and transaction boundary.
+@derive(std.Json, std.Eq)
+struct Album {
+    id: i64 = 0,
+    title: str,
+    artist: str,
+    year: i64,
+    genre: str,
+    cover: str,
+    notes: str = "",
+    version: i64 = 1,
+}
+
+fn covers() -> Vec<str> {
+    ["ridges", "rings", "tracks", "tides", "echo", "tunnel", "petals", "night"]
+}
+
+fn genres() -> Vec<str> {
+    ["Ambient", "Classical", "Electronic", "Folk", "Hip hop", "Jazz", "Pop", "Rock", "Soul", "Other"]
+}
+
+fn collection() -> Vec<Album> {
+    [
+        Album { title: "Night Bus", artist: "Valley Lines", year: 1998, genre: "Electronic", cover: "night",
+            notes: "Headphones on the last ride home. The closing track is the one." },
+        Album { title: "North Window", artist: "Ada Moss", year: 1976, genre: "Folk", cover: "petals",
+            notes: "An acoustic set recorded in a sunroom. You can hear rain on the roof." },
+        Album { title: "Underpass", artist: "Distant Signals", year: 2004, genre: "Electronic", cover: "tunnel",
+            notes: "Found in the dollar bin on King Street. The inner sleeve has a map of Berlin." },
+        Album { title: "Soft Focus", artist: "Lin & Vale", year: 1982, genre: "Jazz", cover: "echo",
+            notes: "Piano, upright bass and a little tape hiss. Sunday morning material." },
+        Album { title: "Saltwater", artist: "Pacific Choir", year: 2018, genre: "Ambient", cover: "tides",
+            notes: "An afternoon at the ocean pools. Best played with the windows open." },
+        Album { title: "Parallel Play", artist: "The Relay", year: 1988, genre: "Pop", cover: "tracks",
+            notes: "Two drummers and an indecent number of synthesisers." },
+        Album { title: "Inner Orbit", artist: "Rae Ito", year: 2021, genre: "Electronic", cover: "rings",
+            notes: "A record for the quiet hours. Side B is one continuous piece." },
+        Album { title: "Afterglow", artist: "The Low Suns", year: 1979, genre: "Soul", cover: "ridges",
+            notes: "Picked this up in Newtown. The brass comes in just as the sun goes down." },
+    ]
+}
+
+const TABLE: str = """
+CREATE TABLE albums (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    artist TEXT NOT NULL,
+    year INTEGER NOT NULL CHECK(year BETWEEN 1877 AND 2100),
+    genre TEXT NOT NULL,
+    cover TEXT NOT NULL,
+    notes TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0)
+)
+"""
+
+const COLUMNS: str = "id, title, artist, year, genre, cover, notes, version"
+
+fn values(album: Album) -> Vec<plasma.sqlite.Value> {
+    [.Text(album.title.clone()), .Text(album.artist.clone()), .Int(album.year),
+        .Text(album.genre.clone()), .Text(album.cover.clone()), .Text(album.notes.clone())]
+}
+
+fn insert_album(mut db: plasma.sqlite.Database, album: Album) -> Result<i64, str>
+    needs { std.sys.Fs, std.sys.Clock } {
+    let sql = "INSERT INTO albums(title, artist, year, genre, cover, notes) VALUES (?,?,?,?,?,?) RETURNING id"
+    let .Some(row) = db.one(sql, values(album))? else { return .Err("No album created") }
+    let .Some(id) = row.values[0].as_i64() else { return .Err("Missing album ID") }
+    .Ok(id)
+}
+
+/// Seed only while creating a database. An empty collection stays empty.
+fn initialise(mut db: plasma.sqlite.Database) -> Result<(), str> needs { std.sys.Fs, std.sys.Clock } {
+    db.transaction_immediate() { mut tx =>
+        let tables = tx.query("SELECT name FROM sqlite_schema WHERE type='table'", [])?
+        if tables.is_empty() {
+            let _ = tx.execute(TABLE, [])?
+            let _ = tx.execute("PRAGMA user_version=1", [])?
+            for album in collection() { let _ = insert_album(mut tx, album)? }
+        } else {
+            let .Some(version) = tx.one("PRAGMA user_version", [])? else { return .Err("Missing schema version") }
+            if version.values[0].as_i64() != .Some(1) { return .Err("Expected a Sleeve v1 database") }
+            let _ = tx.query("SELECT $COLUMNS FROM albums LIMIT 0", [])?
+        }
+        .Ok(())
+    }
+}
+
+fn decode(row: plasma.sqlite.Row) -> Result<Album, str> {
+    let cells = row.values
+    if cells.len() != 8 { return .Err("Unexpected album columns") }
+    let album = Album {
+        id: cells[0].as_i64() ?? 0,
+        title: cells[1].as_str() ?? "",
+        artist: cells[2].as_str() ?? "",
+        year: cells[3].as_i64() ?? 0,
+        genre: cells[4].as_str() ?? "",
+        cover: cells[5].as_str() ?? "",
+        notes: cells[6].as_str() ?? "",
+        version: cells[7].as_i64() ?? 0,
+    }
+    if album.id < 1 || album.version < 1 || album.title.is_empty() || album.artist.is_empty() ||
+        !covers().contains(album.cover) || !genres().contains(album.genre) {
+        return .Err("Invalid album")
+    }
+    .Ok(album)
+}
+
+fn find_album(mut db: plasma.sqlite.Database, id: i64) -> Result<Option<Album>, str>
+    needs { std.sys.Fs, std.sys.Clock } {
+    match db.one("SELECT $COLUMNS FROM albums WHERE id = ?", [.Int(id)])? {
+        .None => .Ok(.None),
+        .Some(row) => .Ok(.Some(decode(row)?)),
+    }
+}
+
+fn list_albums(mut db: plasma.sqlite.Database, search: str, sort: str) -> Result<Vec<Album>, str>
+    needs { std.sys.Fs, std.sys.Clock } {
+    let order = match sort {
+        "artist" => "lower(artist), lower(title), id",
+        "title" => "lower(title), id",
+        "year" => "year DESC, lower(title), id",
+        _ => "id DESC",
+    }
+    let filter = "instr(lower(title),lower(?1)) OR instr(lower(artist),lower(?1)) OR instr(lower(genre),lower(?1))"
+    let rows = db.query("SELECT $COLUMNS FROM albums WHERE $filter ORDER BY $order", [.Text(search.clone())])?
+    let results: Vec<Album> = []
+    for row in rows { results.push(decode(row)?) }
+    .Ok(results)
+}
+
+/// One conditional write resolves concurrent submissions, including deletes.
+fn update_album(mut db: plasma.sqlite.Database, album: Album) -> Result<bool, str>
+    needs { std.sys.Fs, std.sys.Clock } {
+    let fields = values(album)
+    fields.push(.Int(album.id))
+    fields.push(.Int(album.version))
+    let sql = """
+    UPDATE albums SET title=?, artist=?, year=?, genre=?, cover=?, notes=?, version=version+1
+    WHERE id=? AND version=?
+    """
+    .Ok(db.execute(sql, fields)? == 1)
+}
+
+fn delete_album(mut db: plasma.sqlite.Database, id: i64, version: i64) -> Result<bool, str>
+    needs { std.sys.Fs, std.sys.Clock } {
+    .Ok(db.execute("DELETE FROM albums WHERE id=? AND version=?", [.Int(id), .Int(version)])? == 1)
+}

@@ -1,0 +1,24 @@
+Package {
+    name: "app"
+    entry: "app.main"
+    deps: [
+        Dep {
+            name: "plasma"
+            source: .Git {
+                url: "https://github.com/plasmaframework/plasma.git"
+                rev: "5a56abf6e988f7bd9c1f3255c87cf56e88ba3d7b"
+                path: "runtime"
+            }
+            caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+        }
+        Dep {
+            name: "plasma.sqlite"
+            source: .Git {
+                url: "https://github.com/plasmaframework/plasma.git"
+                rev: "5a56abf6e988f7bd9c1f3255c87cf56e88ba3d7b"
+                path: "sqlite"
+            }
+            caps: [.Clock, .Fs, .Stdio]
+        }
+    ]
+}

@@ -1,0 +1,49 @@
+namespace app
+
+test "only a new library gets the eight sample albums" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let .Ok(db) = plasma.sqlite.Database.open(":memory:") else { assert false; return }
+        defer plasma.sqlite.Database.close(move db)
+        assert initialise(mut db).is_ok()
+        let .Ok(all) = list_albums(mut db, "", "recent") else { assert false; return }
+        assert all.len() == 8 && all[0].title == "Afterglow"
+        assert list_albums(mut db, "SunS", "artist") == .Ok([all[0].clone()])
+        let .Ok(by_year) = list_albums(mut db, "", "year") else { assert false; return }
+        assert by_year[0].year == 2021
+        let .Ok(by_title) = list_albums(mut db, "", "title") else { assert false; return }
+        assert by_title[0].title == "Afterglow"
+        for album in all { assert delete_album(mut db, album.id, album.version) == .Ok(true) }
+        assert initialise(mut db).is_ok()
+        assert list_albums(mut db, "", "") == .Ok([])
+        let .Ok(next) = insert_album(mut db, all[0]) else { assert false; return }
+        assert next > all[0].id
+    }
+}
+
+test "stale edits and deletes leave the latest record intact" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let .Ok(db) = plasma.sqlite.Database.open(":memory:") else { assert false; return }
+        defer plasma.sqlite.Database.close(move db)
+        assert initialise(mut db).is_ok()
+        let .Ok(.Some(first)) = find_album(mut db, 1) else { assert false; return }
+        first.title = "Jan’s record & L'été"
+        assert update_album(mut db, first) == .Ok(true)
+        assert update_album(mut db, first) == .Ok(false)
+        assert delete_album(mut db, first.id, first.version) == .Ok(false)
+        first.version += 1
+        assert find_album(mut db, 1) == .Ok(.Some(first.clone()))
+        assert delete_album(mut db, 1, first.version) == .Ok(true)
+        assert find_album(mut db, 1) == .Ok(.None)
+    }
+}
+
+test "opening an unrelated database leaves it untouched" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let .Ok(db) = plasma.sqlite.Database.open(":memory:") else { assert false; return }
+        defer plasma.sqlite.Database.close(move db)
+        assert db.execute("CREATE TABLE other(title TEXT)", []).is_ok()
+        assert initialise(mut db).is_err()
+        assert db.query("SELECT * FROM other", []).is_ok()
+        assert db.query("SELECT * FROM albums", []).is_err()
+    }
+}

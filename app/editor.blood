@@ -1,0 +1,99 @@
+namespace app
+
+/// Never substitute the stored value when the user deliberately cleared a field.
+fn input_value(form: plasma.FormData, name: str, fallback: str, status: u16) -> str {
+    if status == 200 { fallback.clone() } else { form.get(name) ?? "" }
+}
+
+fn invalid(form: plasma.FormData, name: str) -> str {
+    if form.issue(name).is_none() { return "" }
+    " aria-invalid=\"true\" aria-describedby=\"error-$name\""
+}
+
+fn issue(form: plasma.FormData, name: str) -> str {
+    let .Some(message) = form.issue(name) else { return "" }
+    "<span class=\"issue\" id=\"error-$name\">${plasma.escape_html(message)}</span>"
+}
+
+fn input(form: plasma.FormData, label: str, name: str, value: str) -> str {
+    let attrs = if name == "year" { "inputmode=\"numeric\" placeholder=\"1988\"" } else { "type=\"text\"" }
+    let out = "<label>$label<input name=\"$name\" $attrs required${invalid(form, name)}"
+    out.push(" value=\"${plasma.escape_html(value)}\">${issue(form, name)}</label>")
+    out
+}
+
+fn choose_genre(form: plasma.FormData, genre: str) -> str {
+    let out = "<label>Genre<select name=\"genre\" required${invalid(form, "genre")}>"
+    out.push("<option value=\"\">Choose genre</option>")
+    for name in genres() {
+        let selected = if genre == name { " selected" } else { "" }
+        out.push("<option$selected>${plasma.escape_html(name)}</option>")
+    }
+    out.push("</select>")
+    out.push(issue(form, "genre"))
+    out.push("</label>")
+    out
+}
+
+fn choose_cover(form: plasma.FormData, cover: str) -> str {
+    let out = "<fieldset><legend>Sleeve artwork</legend><div class=\"choices\">"
+    for name in covers() {
+        let check = if name == cover { " checked" } else { "" }
+        out.push("<label title=\"$name\"><input type=\"radio\" name=\"cover\" value=\"$name\" required$check")
+        out.push(invalid(form, "cover"))
+        out.push("><img src=\"/covers/$name.jpg\" width=\"72\" height=\"72\" alt=\"$name\"></label>")
+    }
+    out.push("</div>${issue(form, "cover")}</fieldset>")
+    out
+}
+
+fn editor(router: plasma.Router, album: Album, form: plasma.FormData, status: u16) -> plasma.Response {
+    let creating = album.id == 0
+    let heading = if creating { "Add album" } else { "Edit album" }
+    let save = if creating { "Save album" } else { "Save changes" }
+    let cancel = if creating { "/albums" } else { link(router, album.id, "show") }
+    let target = if creating {
+        router.href("albums.new.action", []) ?? "/albums/new"
+    } else {
+        link(router, album.id, "edit.action")
+    }
+    let title = input_value(form, "title", album.title, status)
+    let artist = input_value(form, "artist", album.artist, status)
+    let released = if creating { "" } else { "${album.year}" }
+    let year = input_value(form, "year", released, status)
+    let genre = input_value(form, "genre", album.genre, status)
+    let notes = input_value(form, "notes", album.notes, status)
+    let choice = input_value(form, "cover", album.cover, status)
+    let cover = if covers().contains(choice) { choice.clone() } else { album.cover.clone() }
+    let out = "<a class=\"back\" href=\"$cancel\">← Back</a><section class=\"editor\">"
+    out.push("<div class=\"proof\"><div class=\"visual\">${art(cover, true)}</div>")
+    let preview_title = if title.is_empty() { "Untitled" } else { plasma.escape_html(title) }
+    let preview_artist = if artist.is_empty() { "Unknown artist" } else { plasma.escape_html(artist) }
+    out.push("<p><strong id=\"preview-title\">$preview_title</strong><span id=\"preview-artist\">$preview_artist</span></p></div>")
+    out.push("<form method=\"post\" action=\"$target\"><h1>$heading</h1>")
+    let stale = status == 409 || form.issue("version").is_some()
+    if stale {
+        out.push("<p class=\"alert\" role=\"alert\">This copy is out of date. Your entries are still below. ")
+        out.push("<a href=\"$target\" target=\"_blank\" rel=\"noopener\">Review the latest version in a new tab ↗</a></p>")
+    } else if status == 422 {
+        out.push("<p class=\"alert\" role=\"alert\">Check the highlighted fields before saving.</p>")
+    }
+    if !creating {
+        let version = input_value(form, "version", "${album.version}", status)
+        out.push("<input type=\"hidden\" name=\"version\" value=\"${plasma.escape_html(version)}\">")
+    }
+    out.push(input(form, "Album title", "title", title))
+    out.push(input(form, "Artist", "artist", artist))
+    out.push("<div class=\"pair\">")
+    out.push(input(form, "Release year", "year", year))
+    out.push(choose_genre(form, genre))
+    out.push("</div>")
+    out.push(choose_cover(form, cover))
+    out.push("<label>Notes <span class=\"optional\">(optional)</span><textarea name=\"notes\" rows=\"3\"")
+    out.push(invalid(form, "notes"))
+    out.push(">\n${plasma.escape_html(notes)}</textarea>${issue(form, "notes")}</label>")
+    out.push("<div class=\"actions\">")
+    if !stale { out.push("<button class=\"button primary\">$save</button>") }
+    out.push("<a href=\"$cancel\">Cancel</a></div></form></section>")
+    page(heading, move out, status)
+}
