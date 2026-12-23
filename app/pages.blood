@@ -17,7 +17,7 @@ const DOCUMENT: str = """
   <header>
     <a class="brand" href="/albums"><img src="/mark.svg" width="42" height="42" alt="">Sleeve</a>
     <form role="search" action="/albums" method="get">
-      <input name="q" type="search" value="@@query@@" placeholder="Search albums or artists" aria-label="Search albums or artists">
+      <input name="q" type="search" value="@@query@@" placeholder="Album, artist or genre" aria-label="Search by album, artist or genre">
       <button aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg></button>
     </form>
     <a class="button primary" href="/albums/new">
@@ -27,7 +27,7 @@ const DOCUMENT: str = """
   <main id="main">@@content@@</main>
   <footer>
     <a href="https://github.com/plasmaframework/plasma">Built with Plasma in Blood ↗</a>
-    <span>Pre-alpha demo. Everyone with access can edit the collection.</span>
+    <a href="https://github.com/plasmaframework/album-editor/blob/main/TUTORIAL.md">Tutorial ↗</a>
   </footer>
 </body>
 </html>
@@ -42,14 +42,15 @@ fn page(title: str, move body: str, status: u16 = 200, query: str = "") -> plasm
     plasma.html(plasma.render_document(move doc), status)
 }
 
-fn problem(status: u16, title: str, message: str) -> plasma.Response {
+fn problem(status: u16, title: str, message: str = "") -> plasma.Response {
     let body = "<section class=\"empty\"><h1>${plasma.escape_html(title)}</h1>"
-    body.push("<p>${plasma.escape_html(message)}</p><a href=\"/albums\">Back to collection →</a></section>")
+    if !message.is_empty() { body.push("<p>${plasma.escape_html(message)}</p>") }
+    body.push("<a href=\"/albums\">Back to collection →</a></section>")
     page(title, move body, status)
 }
 
 fn missing() -> plasma.Response {
-    problem(404, "Album not found", "This album may have been removed from the collection.")
+    problem(404, "Album not found")
 }
 
 fn link(router: plasma.Router, id: i64, action: str) -> str {
@@ -97,8 +98,8 @@ fn confirm(router: plasma.Router, album: Album) -> plasma.Response {
     let target = link(router, album.id, "delete.action")
     let body = "<section class=\"confirm\"><div>${art(album.cover, true)}</div>"
     body.push("<form method=\"post\" action=\"$target\"><h1>Remove album?</h1>")
-    body.push("<p>This permanently removes <strong>${plasma.escape_html(album.title)}</strong>")
-    body.push(" by ${plasma.escape_html(album.artist)} and its notes from your collection.</p>")
+    body.push("<p><strong>${plasma.escape_html(album.title)}</strong> by ${plasma.escape_html(album.artist)}</p>")
+    if !album.notes.is_empty() { body.push("<p>This also deletes your notes.</p>") }
     body.push("<input type=\"hidden\" name=\"version\" value=\"${album.version}\">")
     body.push("<div class=\"actions\"><button class=\"button danger\">Remove album</button>")
     body.push("<a href=\"$back\">Keep album</a></div></form></section>")

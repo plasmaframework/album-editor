@@ -365,24 +365,22 @@ main {
   color: var(--orange);
 }
 .query {
+  display: inline-block;
   margin-bottom: 2rem;
-  overflow-wrap: anywhere;
 }
-.query a,
+.query,
 .empty a,
 .alert a {
   text-decoration: underline;
   text-underline-offset: 0.22em;
 }
-.query a {
-  margin-left: 0.6rem;
-}
 .empty {
   text-align: center;
   padding-block: 5rem;
 }
+.empty h1,
 .empty p {
-  margin: 1.25rem 0;
+  margin-bottom: 1.25rem;
 }
 .back {
   display: inline-block;

@@ -12,7 +12,7 @@ fn invalid(form: plasma.FormData, name: str) -> str {
 
 fn issue(form: plasma.FormData, name: str) -> str {
     let .Some(message) = form.issue(name) else { return "" }
-    "<span class=\"issue\" id=\"error-$name\">${plasma.escape_html(message)}</span>"
+    "<span class=\"issue\" id=\"error-$name\" role=\"alert\">${plasma.escape_html(message)}</span>"
 }
 
 fn input(form: plasma.FormData, label: str, name: str, value: str) -> str {
@@ -73,10 +73,8 @@ fn editor(router: plasma.Router, album: Album, form: plasma.FormData, status: u1
     out.push("<form method=\"post\" action=\"$target\"><h1>$heading</h1>")
     let stale = status == 409 || form.issue("version").is_some()
     if stale {
-        out.push("<p class=\"alert\" role=\"alert\">This copy is out of date. Your entries are still below. ")
-        out.push("<a href=\"$target\" target=\"_blank\" rel=\"noopener\">Review the latest version in a new tab ↗</a></p>")
-    } else if status == 422 {
-        out.push("<p class=\"alert\" role=\"alert\">Check the highlighted fields before saving.</p>")
+        out.push("<p class=\"alert\" role=\"alert\">This copy is out of date. ")
+        out.push("<a href=\"$target\" target=\"_blank\" rel=\"noopener\">Open latest version ↗</a></p>")
     }
     if !creating {
         let version = input_value(form, "version", "${album.version}", status)

@@ -97,6 +97,10 @@ def exercise(browser, db, javascript):
         page.goto('/')
         expect(page.locator('.record')).to_have_count(8)
         expect(page.locator('h1')).to_have_text('Afterglow')
+        expect(page.locator('footer')).to_have_text('Built with Plasma in Blood ↗ Tutorial ↗')
+        expect(page.locator('footer a').last).to_have_attribute(
+            'href', 'https://github.com/plasmaframework/album-editor/blob/main/TUTORIAL.md'
+        )
         layout(page)
         page.get_by_role('link', name='Next album').click()
         expect(page.locator('h1')).to_have_text('Inner Orbit')
@@ -108,12 +112,15 @@ def exercise(browser, db, javascript):
         if not javascript:
             page.get_by_role('button', name='Sort', exact=True).click()
         expect(page.locator('.label strong').first).to_have_text('Inner Orbit')
-        search = page.get_by_role('searchbox')
+        search = page.get_by_role('searchbox', name='Search by album, artist or genre')
         for query, count in [('Electronic', 3), ('Low Suns', 1), ('%', 0)]:
             search.fill(query)
             search.press('Enter')
             expect(page.locator('.record')).to_have_count(count)
             assert parse_qs(urlsplit(page.url).query)['q'] == [query]
+        expect(page.locator('main h1')).to_have_text('No matches')
+        assert ' '.join(page.locator('main').inner_text().split()) == 'No matches Clear search'
+        expect(search).to_have_value('%')
         page.get_by_role('link', name='Clear search').click()
         page.get_by_role('link', name='Add album').click()
         layout(page)
@@ -122,7 +129,7 @@ def exercise(browser, db, javascript):
         page.get_by_label('Album title').fill(title)
         page.locator('input[name=artist]').fill(artist)
         page.get_by_label('Release year').fill('1400')
-        page.get_by_label('Genre').select_option('Jazz')
+        page.get_by_role('combobox', name='Genre').select_option('Jazz')
         page.locator('input[value=petals]').check()
         page.locator('textarea').fill('Side A\nFirst pressing')
         if javascript:
@@ -130,6 +137,7 @@ def exercise(browser, db, javascript):
             expect(page.locator('.proof img')).to_have_attribute('src', base + '/covers/petals.jpg')
         submit(page, 'Save album', 422)
         expect(page.locator('#error-year')).to_be_visible()
+        expect(page.get_by_role('alert')).to_contain_text('1877')
         expect(page.get_by_label('Album title')).to_have_value(title)
         expect(page.locator('input[value=petals]')).to_be_checked()
         page.get_by_label('Release year').fill('2001')

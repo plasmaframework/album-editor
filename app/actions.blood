@@ -41,7 +41,7 @@ fn respond(mut library: Library, mut ctx: plasma.Context<Selection>) -> plasma.R
     needs { std.sys.Fs, std.sys.Clock } {
     match action(mut library.db, library.routes, mut ctx) {
         .Ok(reply) => reply,
-        .Err(_) => problem(500, "The collection is unavailable", "Check the database and try again."),
+        .Err(_) => problem(500, "Collection unavailable", "Try again later."),
     }
 }
 

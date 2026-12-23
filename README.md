@@ -2,7 +2,7 @@
 
 A record collection editor built with [Plasma](https://github.com/plasmaframework/plasma) in [Blood](https://blood-lang.org/). Browse eight fictional records, search by artist, pick a cover and save your own notes. The [tutorial](TUTORIAL.md) walks through one edit and shows how to add a new endpoint.
 
-> **Early pre-alpha.** Anyone with access to the server can read, change or remove the albums. Use disposable data on a trusted machine. [Blood documents gaps in ownership checking and unaudited cryptography and TLS](https://github.com/anomalyco/blood/blob/v0.0.19/.github/SECURITY.md). Do not use in production.
+> **Early pre-alpha.** No sign-in. Use sample data on a trusted network. [Blood documents gaps in ownership checking and unaudited cryptography and TLS](https://github.com/anomalyco/blood/blob/v0.0.19/.github/SECURITY.md). Do not use in production.
 
 ![Sleeve showing Afterglow and the first four album covers](docs/shelf.jpg)
 
